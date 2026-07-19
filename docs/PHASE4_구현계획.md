@@ -108,8 +108,11 @@ mini-spring/
 
 - [ ] 특정 태그로 **얕은 클론** (버전을 고정해야 인용한 줄 번호가 재현된다)
   ```bash
-  git clone --depth 1 --branch v6.2.0 https://github.com/spring-projects/spring-framework .spring-source
+  git clone --depth 1 --branch v6.2.1 https://github.com/spring-projects/spring-framework .spring-source
   ```
+  > 계획 단계에서는 `v6.2.0`으로 적었으나, Day 13의 예제 앱(Spring Boot 3.4.1)이 실제로
+  > 끌어오는 버전이 **6.2.1**이었다. 읽는 소스와 돌려본 코드가 어긋나면 대조의 의미가 없으므로
+  > 실측한 버전에 맞췄다.
 - [ ] `.gitignore`에 `.spring-source/` 추가 — 저장소에 남기지 않는다
 - [ ] 문서에 인용할 때는 **버전 태그 + 파일 경로 + 메서드명**을 함께 적어 검증 가능하게
 
