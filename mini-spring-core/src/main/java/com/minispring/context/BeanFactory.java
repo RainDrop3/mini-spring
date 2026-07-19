@@ -1,11 +1,15 @@
 package com.minispring.context;
 
+import com.minispring.annotation.AnnotationUtils;
 import com.minispring.annotation.Qualifier;
 import com.minispring.scanner.ComponentScanner;
 
+import java.lang.annotation.Annotation;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Parameter;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -98,6 +102,29 @@ public class BeanFactory {
     /** 등록된 빈 전체(읽기 전용) — 학습·디버깅용으로 컨테이너 내부를 들여다보기 위한 창구. */
     public Map<Class<?>, Object> getBeans() {
         return singletons.asMap();
+    }
+
+    /**
+     * 지정한 어노테이션이 붙은 빈을 모두 찾는다. 메타 어노테이션을 통한 간접 부착도 인정한다.
+     * <p>
+     * "타입으로 하나 찾기"가 아니라 <b>"표시된 것 전부 모으기"</b>가 필요한 경우가 있다.
+     * Phase 3의 웹 계층이 {@code @Controller} 빈을 전부 모아 요청 매핑 테이블을 만드는 것이 그렇다.
+     * Spring의 {@code getBeansWithAnnotation}에 대응.
+     *
+     * @return 등록 순서를 유지한 읽기 전용 맵
+     */
+    public Map<Class<?>, Object> getBeansWithAnnotation(Class<? extends Annotation> annotationType) {
+        if (annotationType == null) {
+            throw new IllegalArgumentException("어노테이션 타입은 null일 수 없습니다.");
+        }
+
+        Map<Class<?>, Object> matched = new LinkedHashMap<>();
+        for (Map.Entry<Class<?>, Object> entry : singletons.asMap().entrySet()) {
+            if (AnnotationUtils.hasAnnotation(entry.getKey(), annotationType)) {
+                matched.put(entry.getKey(), entry.getValue());
+            }
+        }
+        return Collections.unmodifiableMap(matched);
     }
 
     /**

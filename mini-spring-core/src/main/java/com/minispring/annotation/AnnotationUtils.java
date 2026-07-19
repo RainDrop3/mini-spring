@@ -28,11 +28,22 @@ public final class AnnotationUtils {
      * {@link Component}가 직접 붙어 있거나, 메타 어노테이션을 통해 간접적으로 붙어 있는가?
      */
     public static boolean isComponent(Class<?> type) {
-        return findComponent(type, new HashSet<>());
+        return hasAnnotation(type, Component.class);
     }
 
-    private static boolean findComponent(Class<?> type, Set<Class<? extends Annotation>> visited) {
-        if (type.isAnnotationPresent(Component.class)) {
+    /**
+     * 지정한 어노테이션이 직접 붙어 있거나, 메타 어노테이션을 통해 간접적으로 붙어 있는가?
+     * <p>
+     * Phase 3에서 {@code @Controller}가 붙은 빈을 찾아야 해서 {@code isComponent}를 일반화했다.
+     * 찾는 대상만 파라미터로 빠졌을 뿐 탐색 알고리즘은 그대로다.
+     */
+    public static boolean hasAnnotation(Class<?> type, Class<? extends Annotation> target) {
+        return find(type, target, new HashSet<>());
+    }
+
+    private static boolean find(Class<?> type, Class<? extends Annotation> target,
+                                Set<Class<? extends Annotation>> visited) {
+        if (type.isAnnotationPresent(target)) {
             return true;
         }
         for (Annotation annotation : type.getAnnotations()) {
@@ -41,7 +52,7 @@ public final class AnnotationUtils {
             if (isJdkAnnotation(annotationType) || !visited.add(annotationType)) {
                 continue;
             }
-            if (findComponent(annotationType, visited)) {
+            if (find(annotationType, target, visited)) {
                 return true;
             }
         }

@@ -1,32 +1,8 @@
-plugins {
-    id("java")
-}
-
-group = "com.minispring"
-version = "1.0-SNAPSHOT"
-
-java {
-    toolchain {
-        languageVersion = JavaLanguageVersion.of(21)
-    }
-}
-
-repositories {
-    mavenCentral()
-}
-
-// 제약: 본체 코드는 순수 JDK만 사용. 의존성은 테스트 전용 JUnit 5만 허용.
-dependencies {
-    testImplementation(platform("org.junit:junit-bom:5.10.2"))
-    testImplementation("org.junit.jupiter:junit-jupiter")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
-}
-
-// 소스 파일은 UTF-8 (데몬 file.encoding은 MS949이므로 반드시 명시해야 한글 주석이 깨지지 않음)
-tasks.withType<JavaCompile> {
-    options.encoding = "UTF-8"
-}
-
-tasks.test {
-    useJUnitPlatform()
-}
+// 공통 설정(java-library 플러그인, toolchain, UTF-8, -parameters, JUnit)은
+// 루트 build.gradle.kts의 subprojects 블록에 있다.
+//
+// core는 아무것에도 의존하지 않는다 — 이 모듈이 의존 그래프의 바닥이다.
+//
+// 실험 기록: 여기에 api(project(":mini-spring-web"))를 넣어보면 Gradle이
+//   "Circular dependency between the following tasks: :mini-spring-core:compileJava ..."
+// 로 빌드를 거부한다. 계층 방향이 규율이 아니라 구조로 강제된다는 것.
