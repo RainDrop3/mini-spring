@@ -118,9 +118,21 @@ public class BeanFactory {
             return singletons.get(beanClass);
         }
 
-        Object instance = createBean(definition);
-        singletons.register(beanClass, instance);
-        return instance;
+        // 캐시에 없는데 이미 생성 중이라면, 자기 자신을 만드는 도중에 자기 자신이 다시 필요해진 것.
+        // 위의 캐시 조회가 먼저이기 때문에 공유 의존성(A→C, B→C)은 여기까지 오지 않는다.
+        if (singletons.isInCreation(beanClass)) {
+            throw new CircularDependencyException(singletons.getCreationPath(), beanClass);
+        }
+
+        singletons.markInCreation(beanClass);
+        try {
+            Object instance = createBean(definition);
+            singletons.register(beanClass, instance);
+            return instance;
+        } finally {
+            // 실패해도 반드시 지운다. 남겨두면 이후의 정상적인 생성 시도가 순환으로 오탐된다.
+            singletons.clearInCreation(beanClass);
+        }
     }
 
     /**
