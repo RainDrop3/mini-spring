@@ -103,13 +103,20 @@ class BeanFactoryTest {
     }
 
     @Test
-    @DisplayName("기본 생성자가 없으면 생성 시점(컨테이너 기동 시)에 바로 실패한다")
-    void 기본_생성자가_없으면_기동에_실패한다() {
-        // 즉시 초기화의 이점: 설정 오류가 getBean 호출 시점이 아니라 기동 시점에 드러난다.
-        BeansException e = assertThrows(BeansException.class,
+    @DisplayName("주입할 수 없는 의존성이 있으면 컨테이너 기동 시점에 바로 실패한다")
+    void 주입할_수_없는_의존성이_있으면_기동에_실패한다() {
+        // Phase 1에서는 "기본 생성자가 없다"는 이유로 실패하던 클래스다.
+        // Phase 2에서는 생성자가 1개뿐이므로 자동 주입 대상이 되고,
+        // String 타입의 빈이 없어서 주입에 실패한다 — 버그가 아니라 동작이 바뀐 것.
+        UnsatisfiedDependencyException e = assertThrows(UnsatisfiedDependencyException.class,
                 () -> new BeanFactory(Set.of(NeedsArgument.class)));
 
-        assertTrue(e.getMessage().contains("기본 생성자가 없어"));
+        // 무엇이 없는지(String)와 누가 필요로 했는지(NeedsArgument)가 모두 담겨야 한다.
+        assertTrue(e.getMessage().contains("NeedsArgument"));
+        assertTrue(e.getMessage().contains("java.lang.String"));
+        assertInstanceOf(NoSuchBeanException.class, e.getCause());
+
+        // 즉시 초기화의 이점: 설정 오류가 getBean 호출 시점이 아니라 기동 시점에 드러난다.
     }
 
     @Test
