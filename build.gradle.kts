@@ -24,7 +24,11 @@ subprojects {
         }
     }
 
-    // 제약: 본체 코드는 순수 JDK만 사용. 의존성은 테스트 전용 JUnit 5만 허용.
+    // 제약: 본체 코드(mini-spring-core, mini-spring-web)는 순수 JDK만 사용하고
+    // 의존성은 테스트 전용 JUnit 5만 허용한다.
+    //
+    // Phase 4에서 추가된 examples/·benchmarks/는 이 제약의 대상이 아니다 —
+    // 비교를 위한 도구이지 프레임워크의 일부가 아니기 때문. 각 모듈이 자기 의존성을 선언한다.
     dependencies {
         "testImplementation"(platform("org.junit:junit-bom:5.10.2"))
         "testImplementation"("org.junit.jupiter:junit-jupiter")

@@ -38,3 +38,5 @@ bin/
 
 ### Mac OS ###
 .DS_Store
+### Phase 4 — 분석용 임시 자료 (저장소에 남기지 않는다)
+.spring-source/
