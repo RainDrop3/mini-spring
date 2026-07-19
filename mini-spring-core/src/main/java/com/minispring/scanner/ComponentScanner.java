@@ -1,5 +1,6 @@
 package com.minispring.scanner;
 
+import com.minispring.annotation.AnnotationUtils;
 import com.minispring.annotation.Component;
 
 import java.io.File;
@@ -148,12 +149,16 @@ public class ComponentScanner {
     /**
      * 빈 후보인지 판정한다.
      * <p>
+     * {@code @Component}가 직접 붙었거나 {@code @Service}처럼 <b>메타 어노테이션을 통해</b>
+     * 간접적으로 붙은 경우를 모두 인정한다({@link AnnotationUtils#isComponent}).
+     * <p>
      * 어노테이션이 붙어 있어도 <b>인스턴스화할 수 없는 타입</b>은 제외한다.
      * 인터페이스·추상클래스·어노테이션·enum·합성(synthetic) 클래스,
      * 그리고 바깥 인스턴스가 있어야 만들 수 있는 non-static 내부 클래스가 그렇다.
+     * ({@code @Service} 같은 스테레오타입 어노테이션 <b>자신</b>도 이 검사에서 걸러진다)
      */
     private boolean isComponent(Class<?> clazz) {
-        if (!clazz.isAnnotationPresent(Component.class)) {
+        if (!AnnotationUtils.isComponent(clazz)) {
             return false;
         }
         if (clazz.isInterface() || clazz.isAnnotation() || clazz.isEnum()

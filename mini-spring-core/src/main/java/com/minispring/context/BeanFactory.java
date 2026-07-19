@@ -1,9 +1,11 @@
 package com.minispring.context;
 
+import com.minispring.annotation.Qualifier;
 import com.minispring.scanner.ComponentScanner;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Parameter;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -70,7 +72,22 @@ public class BeanFactory {
         if (requiredType == null) {
             throw new IllegalArgumentException("조회할 타입은 null일 수 없습니다.");
         }
-        return requiredType.cast(getOrCreate(resolveDefinition(requiredType)));
+        return requiredType.cast(getOrCreate(resolveDefinition(requiredType, null)));
+    }
+
+    /**
+     * 이름과 타입으로 빈을 조회한다. 같은 타입의 구현체가 여럿일 때 하나를 지목하는 수단.
+     *
+     * @throws NoSuchBeanException 그 이름의 빈이 없거나 타입이 맞지 않을 때
+     */
+    public <T> T getBean(String name, Class<T> requiredType) {
+        if (name == null || name.isBlank()) {
+            throw new IllegalArgumentException("조회할 빈 이름은 비어 있을 수 없습니다.");
+        }
+        if (requiredType == null) {
+            throw new IllegalArgumentException("조회할 타입은 null일 수 없습니다.");
+        }
+        return requiredType.cast(getOrCreate(resolveDefinition(requiredType, name)));
     }
 
     /** 등록된 빈 개수. */
@@ -84,26 +101,68 @@ public class BeanFactory {
     }
 
     /**
-     * 요청 타입에 해당하는 정의를 하나로 특정한다.
-     * <p>
-     * <b>정확히 일치하는 타입이 있으면 그것을 우선</b>한다. 구현체 타입으로 조회했는데
-     * 그 하위 타입 빈이 또 있어서 모호해지는 것을 막기 위한 tie-break 규칙 —
-     * 실제 Spring도 같은 판단을 한다. (Day 8에서 @Primary/@Qualifier가 이 뒤에 붙는다)
+     * 요청 타입(과 선택적 이름)에 해당하는 정의를 하나로 특정한다.
+     *
+     * <h2>해소 순서</h2>
+     * <ol>
+     *   <li>이름(@Qualifier)이 주어졌으면 그것으로 필터 — <b>소비자의 명시적 지목이 가장 강하다</b></li>
+     *   <li>후보가 하나면 확정</li>
+     *   <li>정확히 일치하는 타입이 있으면 그것 (구조적 tie-break)</li>
+     *   <li>{@code @Primary}가 정확히 하나면 그것</li>
+     *   <li>그래도 남으면 {@link NoUniqueBeanException}</li>
+     * </ol>
+     *
+     * <p>3번이 4번보다 앞인 것은 Phase 1에서 정한 규칙을 유지한 것이다 —
+     * "그 타입을 콕 집어 요청했으면 그 타입을 준다". 실제 Spring은 자동 주입 후보를 고를 때
+     * {@code @Primary}를 먼저 보므로 이 지점에서 미묘하게 다르다. 상속 관계인 빈이 둘 다
+     * 등록되고 하위 타입에만 {@code @Primary}가 붙은, 드문 경우에만 차이가 난다.
      */
-    private BeanDefinition resolveDefinition(Class<?> requiredType) {
-        if (definitions.contains(requiredType)) {
-            return definitions.get(requiredType);
-        }
-
+    private BeanDefinition resolveDefinition(Class<?> requiredType, String name) {
         List<BeanDefinition> candidates = definitions.findCandidates(requiredType);
         if (candidates.isEmpty()) {
             throw new NoSuchBeanException(requiredType);
         }
-        if (candidates.size() > 1) {
-            throw new NoUniqueBeanException(requiredType,
-                    candidates.stream().map(BeanDefinition::getBeanClass).toList());
+
+        if (name != null) {
+            List<BeanDefinition> named = candidates.stream()
+                    .filter(definition -> name.equals(definition.getBeanName()))
+                    .toList();
+            if (named.isEmpty()) {
+                throw new NoSuchBeanException(requiredType, name);
+            }
+            if (named.size() > 1) {
+                throw new NoUniqueBeanException(requiredType, beanClassesOf(named),
+                        "'" + name + "' 이름을 가진 빈이 여럿입니다. 이름을 다르게 지으세요.");
+            }
+            return named.get(0);
         }
-        return candidates.get(0);
+
+        if (candidates.size() == 1) {
+            return candidates.get(0);
+        }
+
+        for (BeanDefinition candidate : candidates) {
+            if (candidate.getBeanClass() == requiredType) {
+                return candidate;
+            }
+        }
+
+        List<BeanDefinition> primaries = candidates.stream()
+                .filter(BeanDefinition::isPrimary)
+                .toList();
+        if (primaries.size() == 1) {
+            return primaries.get(0);
+        }
+        if (primaries.size() > 1) {
+            throw new NoUniqueBeanException(requiredType, beanClassesOf(primaries),
+                    "@Primary가 여럿이라 기본값을 정할 수 없습니다. 하나만 남기세요.");
+        }
+
+        throw new NoUniqueBeanException(requiredType, beanClassesOf(candidates));
+    }
+
+    private static List<Class<?>> beanClassesOf(List<BeanDefinition> definitions) {
+        return definitions.stream().map(BeanDefinition::getBeanClass).toList();
     }
 
     /**
@@ -158,17 +217,24 @@ public class BeanFactory {
 
     /** 생성자 파라미터마다 의존 빈을 찾아 채운다. 여기서 재귀가 일어난다. */
     private Object[] resolveArguments(Class<?> beanClass, Constructor<?> constructor) {
-        Class<?>[] parameterTypes = constructor.getParameterTypes();
-        Object[] arguments = new Object[parameterTypes.length];
+        Parameter[] parameters = constructor.getParameters();
+        Object[] arguments = new Object[parameters.length];
 
-        for (int i = 0; i < parameterTypes.length; i++) {
+        for (int i = 0; i < parameters.length; i++) {
+            Class<?> parameterType = parameters[i].getType();
             try {
-                arguments[i] = getOrCreate(resolveDefinition(parameterTypes[i]));
+                arguments[i] = getOrCreate(resolveDefinition(parameterType, qualifierOf(parameters[i])));
             } catch (NoSuchBeanException | NoUniqueBeanException e) {
                 // 원인만 던지면 "무엇이 없는지"만 알 수 있다. "누가 그것을 필요로 했는지"를 붙인다.
-                throw new UnsatisfiedDependencyException(beanClass, i, parameterTypes[i], e);
+                throw new UnsatisfiedDependencyException(beanClass, i, parameterType, e);
             }
         }
         return arguments;
+    }
+
+    /** 파라미터에 붙은 {@code @Qualifier}의 이름. 없으면 null. */
+    private static String qualifierOf(Parameter parameter) {
+        Qualifier qualifier = parameter.getAnnotation(Qualifier.class);
+        return qualifier == null ? null : qualifier.value();
     }
 }
