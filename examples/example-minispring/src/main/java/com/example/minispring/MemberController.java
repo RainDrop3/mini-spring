@@ -14,9 +14,10 @@ import java.util.List;
 @Controller
 public class MemberController {
 
-    private final MemberService service;
+    private final MemberFinder service;
 
-    public MemberController(MemberService service) {
+    // 인터페이스로 주입받는다 — MemberService는 AOP 프록시로 감싸여 있다
+    public MemberController(MemberFinder service) {
         this.service = service;
     }
 

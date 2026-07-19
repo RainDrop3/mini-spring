@@ -19,7 +19,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 /**
- * JDK 내장 {@link HttpServer} 위에 {@link DispatcherHandler}를 올리는 어댑터.
+ * JDK 내장 {@link HttpServer} 위에 {@link DispatcherServlet}를 올리는 어댑터.
  *
  * <p>이 클래스만 {@code com.sun.net.httpserver}를 안다. 프레임워크의 나머지는
  * {@link HttpRequest}/{@link HttpResponse}만 다루므로 기반 기술에 묶이지 않는다.
@@ -34,14 +34,14 @@ public class WebServer {
 
     private final HttpServer server;
     private final ExecutorService executor;
-    private final DispatcherHandler dispatcher;
+    private final DispatcherServlet dispatcher;
 
     public WebServer(BeanFactory beanFactory, int port) {
-        this(new DispatcherHandler(new HandlerMapping(beanFactory),
+        this(new DispatcherServlet(new HandlerMapping(beanFactory),
                 new ExceptionHandlerRegistry(beanFactory)), port, DEFAULT_THREADS);
     }
 
-    public WebServer(DispatcherHandler dispatcher, int port, int threads) {
+    public WebServer(DispatcherServlet dispatcher, int port, int threads) {
         this.dispatcher = dispatcher;
         // 스레드 풀을 명시적으로 준다. 주지 않으면 HttpServer는 요청을 한 줄로 처리해
         // 동시성 문제가 드러나지 않는다 — 실제 서버와 다른 모습이 되어버린다.

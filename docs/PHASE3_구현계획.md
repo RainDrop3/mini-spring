@@ -50,8 +50,9 @@ Spring MVC의 `DispatcherServlet`이 하는 일이 정확히 이것이고, 우�
 > 잃는 것: 서블릿 컨테이너의 생명주기, 필터 체인, `ServletContext` 같은 개념은 다루지 못한다.
 > 얻는 것: "디스패처"의 본질이 **서블릿이라는 것과 무관하다**는 사실. 요청을 받아 핸들러를 찾고
 > 인자를 채워 호출하는 구조는 서블릿이든 `HttpHandler`든 Netty든 똑같다.
-> 그래서 클래스 이름도 `DispatcherServlet`이 아닌 **`DispatcherHandler`**로 짓는다
-> (실제 Spring WebFlux도 서블릿을 쓰지 않으므로 `DispatcherHandler`라는 이름을 쓴다).
+> 그래서 클래스 이름도 `DispatcherServlet`이 아닌 **`DispatcherServlet`**로 짓는다
+> (참고: 서블릿을 쓰지 않는 Spring WebFlux는 같은 역할의 클래스를 `DispatcherHandler`라고 부른다.
+> 우리는 스프린트 계획서 4장·7/15 항목의 표기를 따라 `DispatcherServlet`으로 짓는다.)
 
 > **범위 제한 (일부러 하지 않는 것)**
 > - **JSON 직렬화 / `@ResponseBody`**: 핸들러는 `String` 본문을 돌려준다. 순수 JDK로 JSON을
@@ -126,7 +127,7 @@ Spring MVC의 `DispatcherServlet`이 하는 일이 정확히 이것이고, 우�
 - [ ] `HttpRequest` / `HttpResponse` 추상화 — `com.sun.net.httpserver`의 타입을 그대로 쓰지 않고 한 겹 감싼다
   - 이유: 프레임워크 코드가 특정 HTTP 구현에 묶이지 않게 하기 위함.
     Spring이 `HttpServletRequest`를 직접 노출하지 않고 추상화를 두는 것과 같은 판단
-- [ ] `DispatcherHandler` 구현 — Spring MVC `DispatcherServlet.doDispatch()`의 축소판
+- [ ] `DispatcherServlet` 구현 — Spring MVC `DispatcherServlet.doDispatch()`의 축소판
   ```
   요청 수신
     → HandlerMapping으로 HandlerMethod 조회
@@ -135,7 +136,7 @@ Spring MVC의 `DispatcherServlet`이 하는 일이 정확히 이것이고, 우�
     → 리플렉션으로 invoke
     → 반환값을 응답 본문으로 기록
   ```
-- [ ] `WebServer` — `HttpServer`를 띄우고 `DispatcherHandler`를 연결. `start()` / `stop()`
+- [ ] `WebServer` — `HttpServer`를 띄우고 `DispatcherServlet`를 연결. `start()` / `stop()`
 - [ ] 상태 코드 처리: 200 / 404 / 405, 그리고 핸들러가 예외를 던지면 500
 - [ ] 문자 인코딩: 응답에 `charset=UTF-8` 명시 (한글 응답 확인)
 - [ ] JUnit 테스트: **포트 0으로 실제 서버를 띄우고** `java.net.http.HttpClient`로 요청
@@ -182,7 +183,7 @@ public class HelloController {
   ```
 - [ ] 구현체: `PathVariableArgumentResolver`, `RequestParamArgumentResolver`,
       그리고 `HttpRequest` 자체를 받고 싶을 때를 위한 `RequestArgumentResolver`
-- [ ] `DispatcherHandler`가 리졸버 **목록**을 순회하며 첫 번째로 `supports`하는 것에 위임
+- [ ] `DispatcherServlet`가 리졸버 **목록**을 순회하며 첫 번째로 `supports`하는 것에 위임
 - [ ] `TypeConverter` — `String` → `int`, `long`, `boolean`, `double`, `String`, enum
 - [ ] 쿼리 문자열 파싱: `?name=kim&age=20`, URL 디코딩(한글 파라미터!), 값 없는 키 처리
 - [ ] 예외 설계: 필수 파라미터 누락(400), 타입 변환 실패(400)
@@ -196,7 +197,7 @@ public class HelloController {
 
 | 개념 | 왜 배우는가 |
 |------|-------------|
-| **전략 패턴과 확장 개방** | 리졸버를 인터페이스 **목록**으로 두면 새 바인딩 방식(`@RequestHeader`, `@CookieValue`)을 추가할 때 `DispatcherHandler`를 고치지 않아도 된다. Spring이 `HandlerMethodArgumentResolver`를 25개 넘게 갖고도 코어가 안정적인 이유. Phase 2의 `ConstructorResolver` 분리와 같은 발상. |
+| **전략 패턴과 확장 개방** | 리졸버를 인터페이스 **목록**으로 두면 새 바인딩 방식(`@RequestHeader`, `@CookieValue`)을 추가할 때 `DispatcherServlet`를 고치지 않아도 된다. Spring이 `HandlerMethodArgumentResolver`를 25개 넘게 갖고도 코어가 안정적인 이유. Phase 2의 `ConstructorResolver` 분리와 같은 발상. |
 | **"어떻게 호출할지"를 런타임에 조립한다** | 메서드 시그니처를 리플렉션으로 읽고, 파라미터마다 값을 만들어 `Object[]`를 채워 `invoke`한다. Phase 2에서 생성자 파라미터에 빈을 채운 것과 **완전히 같은 구조** — 채우는 재료가 빈에서 요청 데이터로 바뀌었을 뿐. |
 | **타입 변환은 왜 별도 추상화인가** | HTTP는 전부 문자열이다. 자바 메서드는 타입이 있다. 그 사이를 잇는 층이 필요하다. 우리 `TypeConverter`는 `if-else` 몇 줄이지만, Spring이 `ConversionService`라는 큰 추상화를 갖는 이유(커스텀 타입, 포맷, 컬렉션)를 가늠해볼 것. |
 | **`-parameters`의 실전 효과** | 옵션을 껐다 켜보며 `parameter.getName()`이 `arg0`과 `name` 사이를 오가는 것을 확인. Phase 2에서 개념으로만 남겨둔 것을 눈으로 본다. |
@@ -221,7 +222,7 @@ public String find(@PathVariable Long id, @RequestParam(defaultValue = "ko") Str
   - `IllegalArgumentException`이 던져졌을 때 `@ExceptionHandler(RuntimeException.class)`와
     `@ExceptionHandler(Exception.class)`가 둘 다 있으면 **더 구체적인 쪽**이 이긴다
   - 상속 거리를 세어 정렬한다 — Phase 2의 "정확 일치 우선"과 같은 결의 규칙
-- [ ] `DispatcherHandler`에서 핸들러 호출을 `try-catch`로 감싸 위임
+- [ ] `DispatcherServlet`에서 핸들러 호출을 `try-catch`로 감싸 위임
 - [ ] `InvocationTargetException` 언래핑 — 리플렉션으로 호출하면 실제 예외가 한 겹 싸여 온다.
       벗기지 않으면 `@ExceptionHandler(IllegalArgumentException.class)`가 절대 매칭되지 않는다
 - [ ] 상태 코드 지정 수단 (`@ResponseStatus` 또는 핸들러가 상태를 담은 응답 객체를 반환)
@@ -266,7 +267,7 @@ public class HelloController {
 | Day | 산출물 | 핵심 학습 개념 |
 |-----|--------|----------------|
 | 9 | 웹 모듈, `@Controller`/`@RequestMapping`, `HandlerMapping` | 모듈 의존 방향, `-parameters`, 매핑은 결국 Map |
-| 10 | `DispatcherHandler`, `WebServer` | **프론트 컨트롤러**, 상태 코드 설계, 싱글톤과 동시성(실전) |
+| 10 | `DispatcherServlet`, `WebServer` | **프론트 컨트롤러**, 상태 코드 설계, 싱글톤과 동시성(실전) |
 | 11 | 인자 리졸버, `TypeConverter` | 전략 패턴, 리플렉션 호출 조립, HTTP는 전부 문자열 |
 | 12 | `@ExceptionHandler` | `InvocationTargetException` 언래핑, "구체적인 것이 이긴다" |
 
@@ -291,7 +292,7 @@ Phase 3은 web 모듈이 주무대지만 core도 한 군데 손댄다.
 
 Phase 4는 "실제 Spring과의 비교 분석 문서"다. Phase 3을 진행하며 다음을 메모해둘 것:
 
-- 우리 `DispatcherHandler`와 Spring `DispatcherServlet.doDispatch()`의 단계별 대응표
+- 우리 `DispatcherServlet`와 Spring `DispatcherServlet.doDispatch()`의 단계별 대응표
 - 우리가 **생략한 단계**들: `HandlerInterceptor`, `HandlerAdapter`, `ViewResolver`,
   `LocaleResolver`, `MultipartResolver` — 각각이 왜 필요한지
 - `HandlerAdapter`가 왜 별도 추상화인지 (우리는 `HandlerMethod` 한 종류뿐이라 필요 없었다.
@@ -329,7 +330,7 @@ Phase 3에도 **사후 검증할 예측**이 있다:
   - 문자열 이스케이프(`"`, `\`, 제어문자), NaN·Infinity → `null`
   - **순환 참조 탐지** (`IdentityHashMap` 기반 방문 표시)
 - [x] `HttpResponse`에 `contentType` 추가 — 문자열은 `text/plain`, 객체는 `application/json`
-- [x] `DispatcherHandler.toResponse()`: 반환값이 `String`이면 그대로, 그 외 객체는 JSON
+- [x] `DispatcherServlet.toResponse()`: 반환값이 `String`이면 그대로, 그 외 객체는 JSON
 - [x] 예제 앱에서 손으로 문자열을 조립하던 `format()` 제거
 - [x] 테스트 14개
 

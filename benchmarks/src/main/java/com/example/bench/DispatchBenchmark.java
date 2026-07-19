@@ -1,7 +1,7 @@
 package com.example.bench;
 
 import com.minispring.context.BeanFactory;
-import com.minispring.web.DispatcherHandler;
+import com.minispring.web.DispatcherServlet;
 import com.minispring.web.ExceptionHandlerRegistry;
 import com.minispring.web.HandlerMapping;
 import com.minispring.web.HttpMethod;
@@ -30,7 +30,7 @@ import java.util.concurrent.TimeUnit;
 @Fork(1)
 public class DispatchBenchmark {
 
-    private DispatcherHandler dispatcher;
+    private DispatcherServlet dispatcher;
     private HttpRequest staticPathRequest;
     private HttpRequest pathVariableRequest;
     private HttpRequest queryParamRequest;
@@ -39,7 +39,7 @@ public class DispatchBenchmark {
     @Setup
     public void setUp() {
         BeanFactory factory = new BeanFactory("com.example.bench.web");
-        dispatcher = new DispatcherHandler(
+        dispatcher = new DispatcherServlet(
                 new HandlerMapping(factory), new ExceptionHandlerRegistry(factory));
 
         staticPathRequest = HttpRequest.of(HttpMethod.GET, "/bench/plain");

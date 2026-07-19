@@ -2,6 +2,7 @@ package com.minispring.context;
 
 import com.minispring.annotation.AnnotationUtils;
 import com.minispring.annotation.Qualifier;
+import com.minispring.aop.ProxyFactory;
 import com.minispring.scanner.ComponentScanner;
 
 import java.lang.annotation.Annotation;
@@ -78,7 +79,8 @@ public class BeanFactory {
         if (requiredType == null) {
             throw new IllegalArgumentException("조회할 타입은 null일 수 없습니다.");
         }
-        return requiredType.cast(getOrCreate(resolveDefinition(requiredType, null)));
+        BeanDefinition definition = resolveDefinition(requiredType, null);
+        return requiredType.cast(checkAssignable(getOrCreate(definition), requiredType, definition));
     }
 
     /**
@@ -93,7 +95,27 @@ public class BeanFactory {
         if (requiredType == null) {
             throw new IllegalArgumentException("조회할 타입은 null일 수 없습니다.");
         }
-        return requiredType.cast(getOrCreate(resolveDefinition(requiredType, name)));
+        BeanDefinition definition = resolveDefinition(requiredType, name);
+        return requiredType.cast(checkAssignable(getOrCreate(definition), requiredType, definition));
+    }
+
+    /**
+     * 프록시로 감싸인 빈은 <b>구현 클래스 타입으로 조회할 수 없다</b>.
+     * JDK 동적 프록시가 인터페이스만 구현하기 때문 — 그대로 두면 {@code ClassCastException}이
+     * 나면서 원인을 알 수 없으므로, 무엇을 어떻게 고쳐야 하는지 알려준다.
+     */
+    private Object checkAssignable(Object instance, Class<?> requiredType,
+                                   BeanDefinition definition) {
+        if (requiredType.isInstance(instance)) {
+            return instance;
+        }
+        throw new BeansException(definition.getBeanClass().getName()
+                + " 빈은 부가기능(@LogExecutionTime) 때문에 프록시로 감싸여 있어"
+                + " 구현 클래스 타입으로는 조회할 수 없습니다."
+                + " 인터페이스 타입으로 조회하거나 주입받으세요."
+                + " (요청한 타입: " + requiredType.getName()
+                + ", 사용 가능: " + java.util.Arrays.toString(
+                        definition.getBeanClass().getInterfaces()) + ")");
     }
 
     /** 등록된 빈 개수. */
@@ -218,9 +240,15 @@ public class BeanFactory {
             Object instance = createBean(definition);
             // ② 초기화 콜백 — 의존성이 모두 채워진 뒤에 실행되어야 한다
             initializeBean(instance, beanClass);
-            // ③ 완성된 것만 캐시에 넣는다 (실제 Spring의 doCreateBean → addSingleton 순서와 같다)
-            singletons.register(beanClass, instance);
-            return instance;
+            // ③ 부가기능이 필요하면 프록시로 감싼다 (AOP)
+            //    실제 Spring에서는 이 자리가 BeanPostProcessor의 후처리 단계다.
+            //    단계를 쪼개두었기 때문에 여기에 끼워 넣을 수 있었다.
+            Object exposed = ProxyFactory.wrapIfNeeded(instance, beanClass);
+            // ④ 완성된 것만 캐시에 넣는다 (실제 Spring의 doCreateBean → addSingleton 순서와 같다)
+            //    프록시가 만들어졌다면 캐시에 들어가는 것도 프록시다 —
+            //    그래야 다른 빈에 주입될 때도 부가기능이 따라간다.
+            singletons.register(beanClass, exposed);
+            return exposed;
         } finally {
             // 실패해도 반드시 지운다. 남겨두면 이후의 정상적인 생성 시도가 순환으로 오탐된다.
             singletons.clearInCreation(beanClass);
@@ -276,7 +304,9 @@ public class BeanFactory {
         for (int i = 0; i < parameters.length; i++) {
             Class<?> parameterType = parameters[i].getType();
             try {
-                arguments[i] = getOrCreate(resolveDefinition(parameterType, qualifierOf(parameters[i])));
+                BeanDefinition dependency =
+                        resolveDefinition(parameterType, qualifierOf(parameters[i]));
+                arguments[i] = checkAssignable(getOrCreate(dependency), parameterType, dependency);
             } catch (NoSuchBeanException | NoUniqueBeanException e) {
                 // 원인만 던지면 "무엇이 없는지"만 알 수 있다. "누가 그것을 필요로 했는지"를 붙인다.
                 throw new UnsatisfiedDependencyException(beanClass, i, parameterType, e);

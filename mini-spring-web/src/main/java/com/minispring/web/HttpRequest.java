@@ -9,7 +9,7 @@ import java.util.Map;
  *
  * <p><b>왜 {@code com.sun.net.httpserver.HttpExchange}를 그대로 쓰지 않는가?</b>
  * 프레임워크 코드가 특정 HTTP 구현에 묶이면 기반 기술을 바꿀 때 전부 고쳐야 한다.
- * 한 겹 감싸두면 {@link DispatcherHandler}는 "요청"이라는 개념만 알면 되고,
+ * 한 겹 감싸두면 {@link DispatcherServlet}는 "요청"이라는 개념만 알면 되고,
  * 어댑터({@link WebServer})만 실제 구현을 안다.
  * Spring이 {@code HttpServletRequest}를 곳곳에 노출하지 않고 추상화를 두는 것과 같은 판단.
  *

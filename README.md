@@ -21,11 +21,12 @@ Spring의 내부 동작 원리를 이해하기 위해 경량 Spring 프레임워
 mini-spring/
 ├── mini-spring-core/          # IoC 컨테이너, 어노테이션, DI
 │   └── src/main/java/com/minispring/
-│       ├── annotation/        # @Component, @Autowired, @Primary, @Qualifier,
-│       │                      #   @Service, @Repository, AnnotationUtils
+│       ├── annotation/        # @Component, @Autowired, @PostConstruct, @Primary,
+│       │                      #   @Qualifier, @Service, @Repository, @LogExecutionTime
 │       ├── scanner/           # ComponentScanner
-│       └── context/           # BeanFactory, BeanDefinition(+Registry),
-│                              #   SingletonRegistry, ConstructorResolver, 예외
+│       ├── aop/               # ProxyFactory (동적 프록시), ExecutionTimeLog
+│       └── context/           # BeanFactory, BeanDefinition(+Registry), SingletonRegistry,
+│                              #   ConstructorResolver, InitCallbackResolver, 예외
 ├── examples/                  # 비교용 예제 앱 (Phase 4) — 제약 대상 아님
 │   ├── example-minispring/
 │   └── example-springboot/    # 같은 기능을 실제 Spring Boot로
@@ -35,8 +36,8 @@ mini-spring/
         ├── annotation/        # @Controller, @RequestMapping, @PathVariable,
         │                      #   @RequestParam, @ExceptionHandler, @ResponseStatus
         ├── resolver/          # HandlerMethodArgumentResolver 구현들
-        └── (루트)             # DispatcherHandler, WebServer, HandlerMapping,
-                               #   PathPattern, TypeConverter, ExceptionHandlerRegistry
+        └── (루트)             # DispatcherServlet, WebServer, HandlerMapping, PathPattern,
+                               #   TypeConverter, JsonSerializer, ExceptionHandlerRegistry
 ```
 
 모듈을 나눈 이유는 의존 방향을 빌드 도구가 강제하게 하기 위함이다 — `web → core`는 가능하지만
@@ -117,6 +118,22 @@ record / `Collection` / `Map` / 배열 / enum / getter를 가진 객체를 지�
 빈 이름은 `@Component("...")`의 값이거나, 없으면 클래스 이름의 첫 글자를 소문자로 바꾼 것이다
 (`MemberService` → `memberService`). 단 **앞 두 글자가 대문자면 그대로 둔다** (`URLParser` → `URLParser`).
 
+### 부가기능 (AOP)
+
+```java
+@Service
+@LogExecutionTime                  // 이 클래스 안에 측정 코드는 한 줄도 없다
+public class MemberService implements MemberFinder { ... }
+```
+
+```
+[mini-spring] MemberService#findById 실행 시간: 0.580 ms
+```
+
+JDK 동적 프록시로 구현했으므로 **인터페이스가 있어야 한다.** 인터페이스 없이 붙이면
+기동 시점에 이유를 알려주며 실패한다 — 실제 Spring이 클래스 프록시를 위해 CGLIB을
+함께 쓰는 이유가 이 제약이다.
+
 ### 조회 규칙
 
 위에서부터 순서대로 적용된다.
@@ -142,7 +159,9 @@ BeansException (RuntimeException)
 ├── NoUniqueBeanException            후보가 여럿이라 특정 불가
 ├── NoSuitableConstructorException   생성자를 하나로 특정 불가
 ├── UnsatisfiedDependencyException   생성자 파라미터를 채울 수 없음 (원인 예외를 감쌈)
-└── CircularDependencyException      순환 의존 (경로를 메시지에 포함)
+├── CircularDependencyException      순환 의존 (경로를 메시지에 포함)
+├── BeanInitializationException      @PostConstruct 콜백 실패
+└── ProxyCreationException           AOP 프록시를 만들 수 없음 (인터페이스 없음)
 ```
 
 전부 런타임 예외다 — 빈 조회·생성 실패는 대개 복구 불가능한 설정 실수라
@@ -194,7 +213,7 @@ HTTP 요청
   ├─ WebServer            ← 실제 HTTP를 아는 유일한 클래스 (JDK HttpServer 어댑터)
   │    HttpExchange → HttpRequest
   │
-  └─ DispatcherHandler    ← 프론트 컨트롤러. 모든 요청의 단일 진입점
+  └─ DispatcherServlet    ← 프론트 컨트롤러. 모든 요청의 단일 진입점
        ├─ HandlerMapping 조회 (정적 경로 > 경로 변수 패턴)
        │    └─ 없으면: 경로 자체가 없으면 404 / 메서드 불일치면 405 + Allow
        ├─ 인자 바인딩 — 리졸버 목록에서 첫 매칭에 위임
@@ -203,9 +222,11 @@ HTTP 요청
        └─ 예외 발생 시: @ExceptionHandler(가장 가까운 상위 타입) → 내장 400 규칙 → 500
 ```
 
-**서블릿을 쓰지 않는다.** JDK 내장 `com.sun.net.httpserver.HttpServer` 위에 올려
-의존성 0개를 유지했다. 그래서 이름도 `DispatcherServlet`이 아니라 `DispatcherHandler`다 —
-디스패처의 본질은 서블릿과 무관하고, 실제 Spring WebFlux도 같은 이름을 쓴다.
+**이름은 `DispatcherServlet`이지만 실제로는 서블릿이 아니다.** Servlet API를 쓰지 않고
+JDK 내장 `com.sun.net.httpserver.HttpServer` 위에 올려 의존성 0개를 유지했다.
+그래도 상관없다는 것이 이 프로젝트의 발견 중 하나다 — 요청을 받아 핸들러를 찾고 인자를 채워
+호출하는 구조는 기반 기술과 무관하다. 실제로 Spring도 서블릿을 쓰지 않는 WebFlux에서는
+같은 역할의 클래스를 `DispatcherHandler`라고 부른다.
 
 ## 동작 원리 (IoC 컨테이너)
 
@@ -297,6 +318,7 @@ Gradle Wrapper를 포함하므로 Gradle 전역 설치는 필요 없다. JDK 21 
 
 ### 계획서
 
+- [아키텍처](docs/ARCHITECTURE.md) — 계획서 4장 시스템 아키텍처와 실제 구현 대조
 - [Phase 1 구현 계획](docs/PHASE1_구현계획.md)
 - [Phase 2 구현 계획](docs/PHASE2_구현계획.md)
 - [Phase 3 구현 계획](docs/PHASE3_구현계획.md)

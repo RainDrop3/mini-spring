@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class ArgumentBindingTest {
 
-    private final DispatcherHandler dispatcher = new DispatcherHandler(
+    private final DispatcherServlet dispatcher = new DispatcherServlet(
             new HandlerMapping(new BeanFactory("com.minispring.web.binding")));
 
     private HttpResponse get(String path) {

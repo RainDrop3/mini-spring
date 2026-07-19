@@ -157,7 +157,7 @@ Day 7의 학습 로그에 적은 예측(개념 수준 이해)이 맞았는지도
 
 | Spring | mini-spring | 볼 것 |
 |--------|-------------|-------|
-| `DispatcherServlet#doDispatch` | `DispatcherHandler#dispatch` | **단계별 1:1 대응표** |
+| `DispatcherServlet#doDispatch` | `DispatcherServlet#dispatch` | **단계별 1:1 대응표** |
 | `RequestMappingHandlerMapping` | `HandlerMapping` | 매핑 등록·조회 |
 | `RequestMappingInfo` / `PathPattern` | 동명 클래스 | 조건 축이 몇 개인지 |
 | `HandlerAdapter` | **없음** | 왜 별도 추상화가 필요한가 |
@@ -207,7 +207,7 @@ Day 7의 학습 로그에 적은 예측(개념 수준 이해)이 맞았는지도
      우리가 `HandlerMethod`에 `Method`를 담아둔 이유
   3. **컨테이너 기동 시간** — 빈 10개/100개/1000개 스캔 + 생성.
      mini-spring vs Spring(가능하면)
-  4. **요청 처리 처리량** — mini-spring `DispatcherHandler` (HTTP 제외한 순수 디스패치)
+  4. **요청 처리 처리량** — mini-spring `DispatcherServlet` (HTTP 제외한 순수 디스패치)
 - [ ] 결과를 표와 함께 **해석**한다. 숫자만 적는 것은 의미가 없다
       — "그래서 캐싱이 왜 필요한가", "기동 시간이 빈 개수에 어떻게 비례하는가"
 - [ ] 산출물: **`docs/analysis/04-성능-측정.md`**

@@ -21,7 +21,7 @@ class ExceptionHandlingTest {
     private static final String PACKAGE = "com.minispring.web.exception";
 
     private final BeanFactory factory = new BeanFactory(PACKAGE);
-    private final DispatcherHandler dispatcher = new DispatcherHandler(
+    private final DispatcherServlet dispatcher = new DispatcherServlet(
             new HandlerMapping(factory), new ExceptionHandlerRegistry(factory));
 
     private HttpResponse get(String path) {
@@ -126,7 +126,7 @@ class ExceptionHandlingTest {
     @DisplayName("예외 핸들러가 또 예외를 던지면 500 — 무한 위임하지 않는다")
     void 핸들러가_던지면_500() {
         BeanFactory broken = new BeanFactory(Set.of(BrokenHandlerController.class));
-        DispatcherHandler brokenDispatcher = new DispatcherHandler(
+        DispatcherServlet brokenDispatcher = new DispatcherServlet(
                 new HandlerMapping(broken), new ExceptionHandlerRegistry(broken));
 
         HttpResponse response = brokenDispatcher.dispatch(
@@ -140,7 +140,7 @@ class ExceptionHandlingTest {
     @DisplayName("@ResponseStatus는 정상 핸들러에도 적용된다")
     void 정상_핸들러의_상태_지정() {
         BeanFactory created = new BeanFactory(Set.of(CreatedController.class));
-        DispatcherHandler createdDispatcher = new DispatcherHandler(new HandlerMapping(created));
+        DispatcherServlet createdDispatcher = new DispatcherServlet(new HandlerMapping(created));
 
         assertEquals(HttpStatus.BAD_REQUEST,
                 createdDispatcher.dispatch(HttpRequest.of(HttpMethod.GET, "/status")).getStatus());

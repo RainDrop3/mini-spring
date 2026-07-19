@@ -32,28 +32,34 @@ import java.util.stream.Collectors;
  *   → 반환값을 응답으로 변환
  * </pre>
  *
- * <h2>서블릿이 아니어도 된다</h2>
- * 이 클래스는 HTTP 구현을 전혀 모른다. {@link HttpRequest}를 받아 {@link HttpResponse}를
- * 돌려주는 순수 함수에 가깝다. 요청을 받아 핸들러를 찾고 인자를 채워 호출하는 구조는
- * 서블릿이든 {@code HttpHandler}든 Netty든 똑같다 — 그래서 이름도 {@code DispatcherServlet}이
- * 아니라 {@code DispatcherHandler}다(Spring WebFlux도 같은 이름을 쓴다).
+ * <h2>이름에 대하여 — 서블릿이 아니어도 된다</h2>
+ * 이름은 스프린트 계획서(4장 시스템 아키텍처, 7/15 항목)의 표기를 따라
+ * {@code DispatcherServlet}으로 지었다. <b>다만 이 클래스는 서블릿이 아니다.</b>
+ * Servlet API를 쓰지 않고 JDK 내장 {@code HttpServer} 위에 올라간다.
+ *
+ * <p>그리고 그래도 상관없다는 것이 이 프로젝트에서 배운 것 중 하나다. 이 클래스는
+ * HTTP 구현을 전혀 모른다 — {@link HttpRequest}를 받아 {@link HttpResponse}를 돌려주는
+ * 순수 함수에 가깝다. 요청을 받아 핸들러를 찾고 인자를 채워 호출하는 구조는
+ * 서블릿이든 {@code HttpHandler}든 Netty든 똑같다.
+ * 실제로 Spring도 서블릿을 쓰지 않는 WebFlux에서는 같은 역할의 클래스를
+ * {@code DispatcherHandler}라고 부른다.
  */
-public class DispatcherHandler {
+public class DispatcherServlet {
 
     private final HandlerMapping handlerMapping;
     private final ExceptionHandlerRegistry exceptionHandlers;
     private final List<HandlerMethodArgumentResolver> argumentResolvers;
 
-    public DispatcherHandler(HandlerMapping handlerMapping) {
+    public DispatcherServlet(HandlerMapping handlerMapping) {
         this(handlerMapping, new ExceptionHandlerRegistry(), defaultResolvers());
     }
 
-    public DispatcherHandler(HandlerMapping handlerMapping,
+    public DispatcherServlet(HandlerMapping handlerMapping,
                              ExceptionHandlerRegistry exceptionHandlers) {
         this(handlerMapping, exceptionHandlers, defaultResolvers());
     }
 
-    public DispatcherHandler(HandlerMapping handlerMapping,
+    public DispatcherServlet(HandlerMapping handlerMapping,
                              ExceptionHandlerRegistry exceptionHandlers,
                              List<HandlerMethodArgumentResolver> argumentResolvers) {
         this.handlerMapping = handlerMapping;

@@ -13,11 +13,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 서버를 띄우지 않고 {@link HttpRequest}를 직접 만들어 호출한다.
  * 요청/응답을 추상화해둔 덕에 가능한 일 — HTTP 없이 라우팅 로직만 검증할 수 있다.
  */
-class DispatcherHandlerTest {
+class DispatcherServletTest {
 
     private final BeanFactory factory = new BeanFactory("com.minispring.web.dispatch");
-    private final DispatcherHandler dispatcher =
-            new DispatcherHandler(new HandlerMapping(factory));
+    private final DispatcherServlet dispatcher =
+            new DispatcherServlet(new HandlerMapping(factory));
 
     @Test
     @DisplayName("매칭되는 핸들러를 호출하고 반환값을 200으로 감싼다")
