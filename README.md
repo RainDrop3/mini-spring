@@ -2,8 +2,9 @@
 
 Spring의 내부 동작 원리를 이해하기 위해 경량 Spring 프레임워크를 **순수 JDK만으로** 직접 구현하는 학습 프로젝트.
 
-> 제약: 본체 코드에는 어떤 외부 라이브러리도 쓰지 않는다(Spring이 내부적으로 쓰는 ASM, classgraph 포함).
-> 의존성은 테스트용 JUnit 5뿐이다.
+> 제약: **본체 코드**(`mini-spring-core`, `mini-spring-web`)에는 어떤 외부 라이브러리도 쓰지 않는다
+> (Spring이 내부적으로 쓰는 ASM, classgraph 포함). 의존성은 테스트용 JUnit 5뿐이다.
+> Phase 4의 `examples/`·`benchmarks/`는 비교를 위한 도구이므로 이 제약의 대상이 아니다.
 
 ## 진행 현황
 
@@ -12,7 +13,7 @@ Spring의 내부 동작 원리를 이해하기 위해 경량 Spring 프레임워
 | Phase 1 | **M1** — `@Component` 스캔 → 싱글톤 등록 → `getBean()` 조회 | ✅ 완료 |
 | Phase 2 | **M2** — `@Autowired` 생성자 주입, 순환 의존 탐지, `@Primary`/`@Qualifier` | ✅ 완료 |
 | Phase 3 | **M3** — `@Controller` / 디스패처 / 인자 바인딩 / `@ExceptionHandler` | ✅ 완료 |
-| Phase 4 | 실제 Spring과의 비교 분석 문서 | 예정 |
+| Phase 4 | **M4** — 실제 Spring 소스 대조 + 성능 측정 | ✅ 완료 |
 
 ## 모듈 구조
 
@@ -25,6 +26,10 @@ mini-spring/
 │       ├── scanner/           # ComponentScanner
 │       └── context/           # BeanFactory, BeanDefinition(+Registry),
 │                              #   SingletonRegistry, ConstructorResolver, 예외
+├── examples/                  # 비교용 예제 앱 (Phase 4) — 제약 대상 아님
+│   ├── example-minispring/
+│   └── example-springboot/    # 같은 기능을 실제 Spring Boot로
+├── benchmarks/                # JMH 성능 측정 (Phase 4) — 제약 대상 아님
 └── mini-spring-web/           # 웹 계층 (Phase 3)
     └── src/main/java/com/minispring/web/
         ├── annotation/        # @Controller, @RequestMapping, @PathVariable,
@@ -243,7 +248,30 @@ Gradle Wrapper를 포함하므로 Gradle 전역 설치는 필요 없다. JDK 21 
 
 ## 문서
 
+### 분석 (Phase 4)
+
+실제 Spring Framework `v6.2.1` 소스와의 대조. 모든 인용에 파일·줄번호가 붙어 있다.
+
+- **[00 — 종합: Spring은 왜 그렇게 생겼는가](docs/analysis/00-종합.md)** ← 먼저 읽어도 되는 결론
+- [01 — 동일 예제 앱 비교](docs/analysis/01-예제-앱-비교.md) — mini-spring vs Spring Boot
+- [02 — IoC/DI 내부 대조](docs/analysis/02-IoC-DI-내부.md) — ASM 스캔, 3단계 캐시
+- [03 — 웹 계층 내부 대조](docs/analysis/03-웹-계층-내부.md) — `doDispatch` 1:1 대응표
+- [04 — 성능 측정](docs/analysis/04-성능-측정.md) — JMH
+
+몇 가지 결과:
+
+| 측정 | 결과 |
+|---|---|
+| 리플렉션 호출 (캐싱됨) | 6.1 ns — 직접 호출의 11배, DB 조회의 1/100,000 |
+| 리플렉션 (매번 탐색) | 28.1 ns — **캐싱한 것의 4배**. 비용의 대부분은 탐색이다 |
+| 컨테이너 기동 (빈 500개) | 12.1 ms — 그중 **95%가 스캔**, 빈 생성은 0.15ms |
+| 요청 디스패치 (정적 경로) | 83 ns |
+| 예제 앱 기동 | mini-spring 215ms vs Spring Boot 2,484ms |
+
+### 계획서
+
 - [Phase 1 구현 계획](docs/PHASE1_구현계획.md)
 - [Phase 2 구현 계획](docs/PHASE2_구현계획.md)
 - [Phase 3 구현 계획](docs/PHASE3_구현계획.md)
+- [Phase 4 구현 계획](docs/PHASE4_구현계획.md)
 - [학습 로그](docs/learning-log.md)

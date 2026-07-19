@@ -1,0 +1,18 @@
+Benchmark                                       (beanCount)  Mode  Cnt    Score    Error  Units
+ContainerStartupBenchmark.fullStartup                    10  avgt   10    0.334 ±  0.072  ms/op
+ContainerStartupBenchmark.fullStartup                   100  avgt   10    2.613 ±  0.262  ms/op
+ContainerStartupBenchmark.fullStartup                   500  avgt   10   12.060 ±  0.858  ms/op
+ContainerStartupBenchmark.instantiateOnly                10  avgt   10    0.002 ±  0.001  ms/op
+ContainerStartupBenchmark.instantiateOnly               100  avgt   10    0.024 ±  0.002  ms/op
+ContainerStartupBenchmark.instantiateOnly               500  avgt   10    0.151 ±  0.010  ms/op
+ContainerStartupBenchmark.scanOnly                       10  avgt   10    0.327 ±  0.062  ms/op
+ContainerStartupBenchmark.scanOnly                      100  avgt   10    2.503 ±  0.142  ms/op
+ContainerStartupBenchmark.scanOnly                      500  avgt   10   11.427 ±  0.603  ms/op
+DispatchBenchmark.notFound                              N/A  avgt   10  252.834 ± 43.490  ns/op
+DispatchBenchmark.pathVariable                          N/A  avgt   10  383.271 ± 47.768  ns/op
+DispatchBenchmark.queryParams                           N/A  avgt   10  602.317 ± 29.916  ns/op
+DispatchBenchmark.staticPath                            N/A  avgt   10   83.217 ± 13.596  ns/op
+ReflectionBenchmark.cachedReflection                    N/A  avgt   10    6.857 ±  0.299  ns/op
+ReflectionBenchmark.cachedReflectionAccessible          N/A  avgt   10    6.094 ±  0.300  ns/op
+ReflectionBenchmark.directCall                          N/A  avgt   10    0.549 ±  0.025  ns/op
+ReflectionBenchmark.lookupEveryTime                     N/A  avgt   10   28.054 ±  1.670  ns/op
