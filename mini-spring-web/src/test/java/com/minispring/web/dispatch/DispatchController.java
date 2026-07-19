@@ -35,6 +35,12 @@ public class DispatchController {
         return request.getMethod() + " " + request.getPath();
     }
 
+    /** 실제 HTTP를 거쳐 쿼리 파라미터가 도달하는지 확인하기 위한 핸들러. */
+    @RequestMapping("/greet")
+    public String greet(@com.minispring.web.annotation.RequestParam String name) {
+        return name + "님 안녕하세요";
+    }
+
     /** 상태 코드를 직접 정하고 싶을 때. */
     @RequestMapping("/teapot")
     public HttpResponse teapot() {

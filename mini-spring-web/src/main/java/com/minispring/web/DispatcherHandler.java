@@ -1,7 +1,13 @@
 package com.minispring.web;
 
+import com.minispring.web.resolver.HandlerMethodArgumentResolver;
+import com.minispring.web.resolver.PathVariableArgumentResolver;
+import com.minispring.web.resolver.RequestArgumentResolver;
+import com.minispring.web.resolver.RequestParamArgumentResolver;
+
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Parameter;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -33,9 +39,28 @@ import java.util.stream.Collectors;
 public class DispatcherHandler {
 
     private final HandlerMapping handlerMapping;
+    private final List<HandlerMethodArgumentResolver> argumentResolvers;
 
     public DispatcherHandler(HandlerMapping handlerMapping) {
+        this(handlerMapping, defaultResolvers());
+    }
+
+    public DispatcherHandler(HandlerMapping handlerMapping,
+                             List<HandlerMethodArgumentResolver> argumentResolvers) {
         this.handlerMapping = handlerMapping;
+        this.argumentResolvers = List.copyOf(argumentResolvers);
+    }
+
+    /**
+     * 기본 리졸버 목록. 순서가 곧 우선순위이므로 <b>더 구체적인 조건이 앞</b>에 온다.
+     * <p>
+     * 새 바인딩 방식을 추가하려면 이 목록에 넣기만 하면 된다 — 디스패처는 바뀌지 않는다.
+     */
+    private static List<HandlerMethodArgumentResolver> defaultResolvers() {
+        return List.of(
+                new PathVariableArgumentResolver(),
+                new RequestParamArgumentResolver(),
+                new RequestArgumentResolver());
     }
 
     public HttpResponse dispatch(HttpRequest request) {
@@ -46,6 +71,9 @@ public class DispatcherHandler {
 
         try {
             return invokeAndConvert(match.get(), request);
+        } catch (BadRequestException e) {
+            // 클라이언트가 잘못 보낸 것 — 서버 오류가 아니다.
+            return HttpResponse.of(HttpStatus.BAD_REQUEST, e.getMessage());
         } catch (InvocationTargetException e) {
             // 리플렉션 호출은 대상이 던진 예외를 한 겹 감싼다. 벗겨야 진짜 원인이 보인다.
             // (Day 12의 @ExceptionHandler가 이 자리를 가져간다)
@@ -79,7 +107,8 @@ public class DispatcherHandler {
     private HttpResponse invokeAndConvert(HandlerMatch match, HttpRequest request)
             throws InvocationTargetException, IllegalAccessException {
         HandlerMethod handlerMethod = match.getHandlerMethod();
-        Object[] arguments = resolveArguments(handlerMethod, request);
+        RequestContext context = new RequestContext(request, match.getPathVariables());
+        Object[] arguments = resolveArguments(handlerMethod, context);
 
         Object returned = handlerMethod.getMethod().invoke(handlerMethod.getBean(), arguments);
         return toResponse(returned);
@@ -88,19 +117,21 @@ public class DispatcherHandler {
     /**
      * 핸들러 파라미터를 채운다.
      * <p>
-     * <b>Day 10 시점의 범위</b>: 인자가 없거나 {@link HttpRequest} 자체를 받는 경우만.
-     * {@code @PathVariable}·{@code @RequestParam} 바인딩은 Day 11에서 리졸버 목록으로 대체된다.
+     * 파라미터마다 <b>첫 번째로 지원하는 리졸버</b>에 위임한다. 디스패처는 어떤 바인딩 방식이
+     * 있는지 알 필요가 없다 — 이것이 Phase 2에서 생성자 파라미터에 빈을 채운 것과
+     * 완전히 같은 구조다. 채우는 재료가 빈에서 요청 데이터로 바뀌었을 뿐.
      */
-    private Object[] resolveArguments(HandlerMethod handlerMethod, HttpRequest request) {
+    private Object[] resolveArguments(HandlerMethod handlerMethod, RequestContext context) {
         Parameter[] parameters = handlerMethod.getMethod().getParameters();
         Object[] arguments = new Object[parameters.length];
 
         for (int i = 0; i < parameters.length; i++) {
-            if (parameters[i].getType() == HttpRequest.class) {
-                arguments[i] = request;
-            } else {
-                throw new UnsupportedParameterException(parameters[i], handlerMethod);
-            }
+            Parameter parameter = parameters[i];
+            arguments[i] = argumentResolvers.stream()
+                    .filter(resolver -> resolver.supports(parameter))
+                    .findFirst()
+                    .orElseThrow(() -> new UnsupportedParameterException(parameter, handlerMethod))
+                    .resolve(parameter, context);
         }
         return arguments;
     }

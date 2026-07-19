@@ -103,6 +103,26 @@ class WebServerTest {
         assertEquals(400, get("/teapot").statusCode());
     }
 
+    @Test
+    @DisplayName("실제 HTTP를 거쳐 한글 쿼리 파라미터가 바인딩된다")
+    void 쿼리_파라미터_바인딩_end_to_end() throws Exception {
+        // 서버가 rawQuery를 제대로 넘기고, 파서가 퍼센트 인코딩을 푸는지 한 번에 확인한다.
+        var request = java.net.http.HttpRequest.newBuilder(
+                        URI.create("http://localhost:" + server.getPort()
+                                + "/greet?name=%EA%B9%80%EB%AF%BC%EA%B7%9C"))
+                .GET().build();
+        var response = client.send(request, BodyHandlers.ofString());
+
+        assertEquals(200, response.statusCode());
+        assertEquals("김민규님 안녕하세요", response.body());
+    }
+
+    @Test
+    @DisplayName("필수 쿼리 파라미터가 없으면 400")
+    void 필수_파라미터_누락_end_to_end() throws Exception {
+        assertEquals(400, get("/greet").statusCode());
+    }
+
     private java.net.http.HttpResponse<String> get(String path)
             throws IOException, InterruptedException {
         var request = java.net.http.HttpRequest.newBuilder(uri(path)).GET().build();

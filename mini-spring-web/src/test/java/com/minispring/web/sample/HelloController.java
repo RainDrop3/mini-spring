@@ -2,6 +2,7 @@ package com.minispring.web.sample;
 
 import com.minispring.web.HttpMethod;
 import com.minispring.web.annotation.Controller;
+import com.minispring.web.annotation.PathVariable;
 import com.minispring.web.annotation.RequestMapping;
 
 @Controller
@@ -19,12 +20,12 @@ public class HelloController {
     }
 
     @RequestMapping("/users/{id}")
-    public String findUser(String id) {
+    public String findUser(@PathVariable String id) {
         return "user " + id;
     }
 
     @RequestMapping(value = "/users/{userId}/posts/{postId}", method = HttpMethod.GET)
-    public String findPost(String userId, String postId) {
+    public String findPost(@PathVariable String userId, @PathVariable String postId) {
         return userId + "/" + postId;
     }
 
