@@ -1,8 +1,22 @@
-# Phase 2 구현 계획 — 의존성 주입(DI) + 순환 의존 탐지
+# Phase 2 구현 계획 — 의존성 주입(DI) + 생명주기
 
 > **프로젝트**: mini-spring (경량 Spring 프레임워크 직접 구현)
 > **Phase 2 목표(M2)**: `@Autowired` 생성자 주입으로 의존 관계가 자동 연결되고, 순환 의존을 탐지해 알린다
 > **주 목적**: Phase 1과 동일 — 기능 완성보다 "왜 이렇게 동작하는가"의 이해가 우선.
+
+> ⚠️ **이 문서의 결함 기록 (2026-07-20 추가)**
+>
+> 이 계획서를 처음 작성할 때 **원본 스프린트 계획서(`mini-spring-스프린트-계획서.docx`)를
+> 읽지 못한 상태**에서 `PHASE1_구현계획.md`만 근거로 범위를 정했다. 그 결과:
+>
+> - **누락**: 원본 계획서의 Phase 2는 제목이 "의존성 주입(DI) **+ 생명주기**"이고,
+>   7/10 세부 작업에 **"빈 생명주기 콜백(@PostConstruct 형태) 구현 및 테스트"**가 있다.
+>   이 항목이 아래 계획에서 통째로 빠졌다. → **8장에서 뒤늦게 보강함**
+> - **초과**: 반대로 원본에 없는 `@Primary`/`@Qualifier`, 메타 어노테이션(`@Service`)을
+>   범위에 넣었다. 결과적으로 유용했지만 계획된 것은 아니었다.
+>
+> 교훈: **입력 자료를 읽지 못했으면 그 사실부터 말해야 한다.** 읽을 수 있는 것만 읽고
+> 넘어가면 빠진 것을 아무도 모른 채 진행된다.
 
 ---
 
@@ -280,3 +294,44 @@ Phase 1과 동일하게 `docs/learning-log.md`에 그날 배운 원리를 자기
 2. Phase 1에서 "`SingletonRegistry`로 캡슐화해두면 순환 탐지 추가가 국소적이다"라고 예측했다 → 실제로 그랬는가?
 
 맞았으면 왜 맞았는지, 틀렸으면 무엇을 놓쳤는지 적는 것이 Phase 4 비교 분석 문서의 좋은 재료가 된다.
+
+---
+
+## 8. (뒤늦게 보강) 빈 생명주기 콜백 — `@PostConstruct`
+
+> 원본 스프린트 계획서 Phase 2 / 7/10(금) 항목. 위 계획에서 누락되어 Phase 4 종료 후 보강했다.
+
+### 작업 내용
+
+- [x] `annotation/PostConstruct.java` — `@Target(METHOD)`, `@Retention(RUNTIME)`
+- [x] `context/InitCallbackResolver.java` — 콜백 탐색 (생성자 선택을 `ConstructorResolver`로
+      떼어낸 것과 같은 이유로 분리)
+- [x] `BeanFactory.getOrCreate()`를 3단계로: **인스턴스화 → 초기화 콜백 → 캐시 등록**
+- [x] 규칙: 파라미터 없어야 함 / 한 클래스에 하나 / static 불가 / **부모 콜백이 먼저**
+- [x] `BeanInitializationException` — 생성 실패와 구분한다
+- [x] 테스트 11개
+
+### 학습해야 할 개념·원리
+
+| 개념 | 왜 배우는가 |
+|------|-------------|
+| **"만들기"와 "준비하기"의 분리** | 생성자는 객체를 만드는 자리다. 캐시 예열·커넥션 검증 같은 무거운 초기화를 넣으면 객체 생성과 부수효과가 뒤섞이고, 테스트에서 `new` 하기만 해도 그 일이 벌어진다. |
+| **확장점은 단계를 쪼개야 생긴다** | Phase 4 Day 14에서 Spring의 `doCreateBean`을 읽고 "우리는 생성이 곧 완성이라 `@PostConstruct`를 넣을 **시점이 없다**"고 분석했다. 그 분석대로 단계를 하나 늘리자 자리가 생겼다 — **분석이 곧 설계였다.** |
+| **부모 콜백이 먼저인 이유** | 생성자 호출 순서와 같은 논리. 부모가 준비되지 않은 상태에서 자식 초기화가 돌면 안 된다. 자식이 오버라이드했다면 두 번 부르지 않는다. |
+| **초기화 실패와 생성 실패의 구분** | "객체를 못 만들었다"와 "만들었는데 준비에 실패했다"는 원인을 찾을 자리가 다르다(생성자·의존성 vs 콜백 본문). 예외 타입을 나눈 이유. |
+| **실제 Spring과의 차이** | Spring은 JSR-250의 `jakarta.annotation.PostConstruct`를 `CommonAnnotationBeanPostProcessor`가 처리한다. 즉 **`BeanPostProcessor`의 한 사례**일 뿐이다. 우리는 그 확장 구조 없이 `BeanFactory`에 직접 박아 넣었다 — 기능은 같고 확장성은 다르다. |
+
+### 완료 기준
+```java
+@Service
+class Warmer {
+    private final DataSource dataSource;
+    private List<String> cache;
+
+    Warmer(DataSource dataSource) { this.dataSource = dataSource; }
+
+    @PostConstruct
+    void warmUp() { cache = dataSource.loadAll(); }   // 주입 완료 후 실행됨
+}
+```
+의존성이 채워진 뒤 콜백이 실행되고, 싱글톤이므로 한 번만 호출된다.

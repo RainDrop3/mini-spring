@@ -212,7 +212,16 @@ public class DispatcherHandler {
         ResponseStatus responseStatus = method.getAnnotation(ResponseStatus.class);
         HttpStatus status = responseStatus != null ? responseStatus.value() : defaultStatus;
 
-        return HttpResponse.of(status, returned == null ? "" : String.valueOf(returned));
+        if (returned == null) {
+            return HttpResponse.of(status, "");
+        }
+        // 문자열은 그대로 본문이 된다. 그 외의 객체는 JSON으로 직렬화한다.
+        // Spring은 @ResponseBody 유무와 Accept 헤더로 판단하지만, 뷰가 없는 우리에게는
+        // "문자열이냐 아니냐"만으로 충분하다 — 규칙이 하나면 어노테이션도 필요 없다.
+        if (returned instanceof String text) {
+            return HttpResponse.of(status, text);
+        }
+        return HttpResponse.json(status, returned);
     }
 
     /**

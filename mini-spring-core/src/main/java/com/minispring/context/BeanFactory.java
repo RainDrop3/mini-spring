@@ -7,6 +7,7 @@ import com.minispring.scanner.ComponentScanner;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -42,6 +43,7 @@ public class BeanFactory {
     private final BeanDefinitionRegistry definitions = new BeanDefinitionRegistry();
     private final SingletonRegistry singletons = new SingletonRegistry();
     private final ConstructorResolver constructorResolver = new ConstructorResolver();
+    private final InitCallbackResolver initCallbackResolver = new InitCallbackResolver();
 
     /**
      * 지정한 패키지 이하의 {@code @Component} 클래스를 모두 찾아 싱글톤으로 등록한다.
@@ -212,7 +214,11 @@ public class BeanFactory {
 
         singletons.markInCreation(beanClass);
         try {
+            // ① 인스턴스화 + 의존성 주입
             Object instance = createBean(definition);
+            // ② 초기화 콜백 — 의존성이 모두 채워진 뒤에 실행되어야 한다
+            initializeBean(instance, beanClass);
+            // ③ 완성된 것만 캐시에 넣는다 (실제 Spring의 doCreateBean → addSingleton 순서와 같다)
             singletons.register(beanClass, instance);
             return instance;
         } finally {
@@ -239,6 +245,26 @@ public class BeanFactory {
                     "빈 생성자가 예외를 던졌습니다: " + beanClass.getName(), e.getCause());
         } catch (ReflectiveOperationException e) {
             throw new BeansException("빈을 생성할 수 없습니다: " + beanClass.getName(), e);
+        }
+    }
+
+    /**
+     * {@code @PostConstruct} 초기화 콜백을 실행한다.
+     * <p>
+     * <b>이 단계가 존재한다는 것 자체가 요점이다.</b> 생성자 호출 하나로 끝내면
+     * "만들어졌고 의존성도 채워졌지만 아직 준비는 안 된" 시점이 없다.
+     * 확장점은 단계를 쪼개야 생긴다 — 실제 Spring이 {@code doCreateBean}을
+     * 인스턴스화·주입·초기화·후처리로 나눈 것과 같은 이유다.
+     */
+    private void initializeBean(Object instance, Class<?> beanClass) {
+        for (Method callback : initCallbackResolver.resolve(beanClass)) {
+            try {
+                callback.invoke(instance);
+            } catch (InvocationTargetException e) {
+                throw new BeanInitializationException(beanClass, callback.getName(), e.getCause());
+            } catch (ReflectiveOperationException e) {
+                throw new BeanInitializationException(beanClass, callback.getName(), e);
+            }
         }
     }
 

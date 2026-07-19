@@ -10,7 +10,6 @@ import com.minispring.web.annotation.RequestParam;
 import com.minispring.web.annotation.ResponseStatus;
 
 import java.util.List;
-import java.util.stream.Collectors;
 
 @Controller
 public class MemberController {
@@ -21,31 +20,23 @@ public class MemberController {
         this.service = service;
     }
 
+    // 객체를 그대로 반환하면 JsonSerializer가 JSON으로 바꾼다.
+    // (Phase 4에서 간단 JSON을 구현하기 전에는 여기에 문자열을 손으로 조립하는
+    //  format() 메서드가 있었다 — Spring Boot 쪽에는 없던 코드였다.)
+
     @RequestMapping(value = "/members/{id}", method = HttpMethod.GET)
-    public String findById(@PathVariable Long id) {
-        return format(service.findById(id));
+    public Member findById(@PathVariable Long id) {
+        return service.findById(id);
     }
 
     @RequestMapping(value = "/members", method = HttpMethod.GET)
-    public String search(@RequestParam(required = false) String name) {
-        List<Member> members = service.search(name);
-        return members.stream().map(MemberController::format).collect(Collectors.joining("\n"));
+    public List<Member> search(@RequestParam(required = false) String name) {
+        return service.search(name);
     }
 
     @ExceptionHandler(MemberNotFoundException.class)
     @ResponseStatus(HttpStatus.NOT_FOUND)
     public String handleNotFound(MemberNotFoundException e) {
         return e.getMessage();
-    }
-
-    /**
-     * mini-spring에는 JSON 직렬화가 없으므로 손으로 문자열을 만든다.
-     * Spring Boot 쪽에서는 이 메서드에 해당하는 코드가 아예 없다 —
-     * 객체를 그대로 반환하면 HttpMessageConverter가 JSON으로 바꿔준다.
-     */
-    private static String format(Member member) {
-        return "{\"id\":" + member.id()
-                + ",\"name\":\"" + member.name()
-                + "\",\"email\":\"" + member.email() + "\"}";
     }
 }

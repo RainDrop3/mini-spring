@@ -11,7 +11,7 @@ Spring의 내부 동작 원리를 이해하기 위해 경량 Spring 프레임워
 | Phase | 마일스톤 | 상태 |
 |-------|----------|------|
 | Phase 1 | **M1** — `@Component` 스캔 → 싱글톤 등록 → `getBean()` 조회 | ✅ 완료 |
-| Phase 2 | **M2** — `@Autowired` 생성자 주입, 순환 의존 탐지, `@Primary`/`@Qualifier` | ✅ 완료 |
+| Phase 2 | **M2** — `@Autowired` 생성자 주입, 순환 의존 탐지, `@PostConstruct`, `@Primary`/`@Qualifier` | ✅ 완료 |
 | Phase 3 | **M3** — `@Controller` / 디스패처 / 인자 바인딩 / `@ExceptionHandler` | ✅ 완료 |
 | Phase 4 | **M4** — 실제 Spring 소스 대조 + 성능 측정 | ✅ 완료 |
 
@@ -59,7 +59,19 @@ public class MemberService {
     }
 }
 
-// 2. 패키지를 지정해 컨테이너를 띄운다 (스캔 + 빈 생성 + 의존성 연결이 이 시점에 모두 끝난다)
+// 초기화 콜백 — 의존성이 모두 채워진 뒤 실행된다 ("만들기"와 "준비하기"의 분리)
+@Service
+public class CacheService {
+    private final MemberRepository repository;
+    private List<Member> cache;
+
+    public CacheService(MemberRepository repository) { this.repository = repository; }
+
+    @PostConstruct
+    void warmUp() { cache = repository.findAll(); }
+}
+
+// 2. 패키지를 지정해 컨테이너를 띄운다 (스캔 + 빈 생성 + 의존성 연결 + 초기화 콜백이 여기서 끝난다)
 BeanFactory factory = new BeanFactory("com.minispring.sample");
 
 // 3. 타입으로 조회한다 — 몇 번을 조회해도 같은 인스턴스
@@ -87,6 +99,20 @@ public class Racer {
 factory.getBean(Engine.class);                  // → FastEngine (@Primary)
 factory.getBean("slowEngine", Engine.class);    // → SlowEngine (이름으로 지목)
 ```
+
+### 응답 직렬화
+
+핸들러가 `String`을 반환하면 그대로 본문이 되고, **그 외의 객체는 JSON**이 된다.
+
+```java
+@RequestMapping("/members/{id}")
+public Member findById(@PathVariable Long id) { return service.findById(id); }
+// → 200, Content-Type: application/json; charset=utf-8
+//   {"id":1,"name":"kim","email":"kim@example.com"}
+```
+
+record / `Collection` / `Map` / 배열 / enum / getter를 가진 객체를 지원하고, 순환 참조는 예외로 끊는다.
+날짜 포맷 정책·커스텀 직렬화·역직렬화는 없다 — 그것이 필요해지는 지점이 Jackson을 쓸 지점이다.
 
 빈 이름은 `@Component("...")`의 값이거나, 없으면 클래스 이름의 첫 글자를 소문자로 바꾼 것이다
 (`MemberService` → `memberService`). 단 **앞 두 글자가 대문자면 그대로 둔다** (`URLParser` → `URLParser`).
@@ -219,7 +245,8 @@ BeanFactory("com.minispring.sample")
 
 웹 계층(Phase 3):
 
-- **JSON 직렬화 / 뷰 리졸버 없음.** 핸들러는 문자열 본문을 돌려준다.
+- **JSON은 "간단 JSON"까지.** 직렬화만 있고 역직렬화·콘텐츠 협상·커스텀 컨버터는 없다.
+- **뷰 리졸버 / 템플릿 엔진 없음.**
 - **클래스 레벨 `@RequestMapping` 없음.** 메서드 단위 매핑만 — 경로 조합 규칙은 범위 밖.
 - **`@ControllerAdvice` 없음.** `@ExceptionHandler`는 자기 컨트롤러 안에서만 적용된다.
 - **필터/인터셉터, 정적 리소스, 파일 업로드, HTTPS 없음.**

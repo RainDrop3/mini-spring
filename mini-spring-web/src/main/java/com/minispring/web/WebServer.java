@@ -107,7 +107,7 @@ public class WebServer {
 
     private void write(HttpExchange exchange, HttpResponse response) throws IOException {
         // 인코딩을 명시하지 않으면 클라이언트가 제멋대로 추측해 한글이 깨진다.
-        exchange.getResponseHeaders().set("Content-Type", "text/plain; charset=utf-8");
+        exchange.getResponseHeaders().set("Content-Type", response.getContentType());
         response.getHeaders().forEach((name, value) -> exchange.getResponseHeaders().set(name, value));
 
         byte[] bytes = response.getBody().getBytes(StandardCharsets.UTF_8);
