@@ -11,7 +11,8 @@ Spring의 내부 동작 원리를 이해하기 위해 경량 Spring 프레임워
 |-------|----------|------|
 | Phase 1 | **M1** — `@Component` 스캔 → 싱글톤 등록 → `getBean()` 조회 | ✅ 완료 |
 | Phase 2 | **M2** — `@Autowired` 생성자 주입, 순환 의존 탐지, `@Primary`/`@Qualifier` | ✅ 완료 |
-| Phase 3 | M3 — `@Controller` / 디스패처 서블릿 | 예정 |
+| Phase 3 | **M3** — `@Controller` / 디스패처 / 인자 바인딩 / `@ExceptionHandler` | ✅ 완료 |
+| Phase 4 | 실제 Spring과의 비교 분석 문서 | 예정 |
 
 ## 모듈 구조
 
@@ -24,7 +25,13 @@ mini-spring/
 │       ├── scanner/           # ComponentScanner
 │       └── context/           # BeanFactory, BeanDefinition(+Registry),
 │                              #   SingletonRegistry, ConstructorResolver, 예외
-└── mini-spring-web/           # Phase 3에서 추가 예정
+└── mini-spring-web/           # 웹 계층 (Phase 3)
+    └── src/main/java/com/minispring/web/
+        ├── annotation/        # @Controller, @RequestMapping, @PathVariable,
+        │                      #   @RequestParam, @ExceptionHandler, @ResponseStatus
+        ├── resolver/          # HandlerMethodArgumentResolver 구현들
+        └── (루트)             # DispatcherHandler, WebServer, HandlerMapping,
+                               #   PathPattern, TypeConverter, ExceptionHandlerRegistry
 ```
 
 모듈을 나눈 이유는 의존 방향을 빌드 도구가 강제하게 하기 위함이다 — `web → core`는 가능하지만
@@ -110,7 +117,66 @@ BeansException (RuntimeException)
 전부 런타임 예외다 — 빈 조회·생성 실패는 대개 복구 불가능한 설정 실수라
 호출부에 try-catch를 강요할 이유가 없기 때문. Spring의 예외 계층도 같은 판단을 따른다.
 
-## 동작 원리
+## 웹 계층 사용법 (Phase 3)
+
+```java
+@Controller
+public class HelloController {
+
+    @RequestMapping(value = "/hello", method = HttpMethod.GET)
+    public String hello(@RequestParam String name) {
+        if (name.isBlank()) throw new IllegalArgumentException("이름이 필요합니다");
+        return "Hello, " + name;
+    }
+
+    @RequestMapping("/users/{id}")
+    public String find(@PathVariable Long id) {     // 경로 변수 + 타입 변환
+        return "user:" + id;
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public String handle(IllegalArgumentException e) {
+        return "오류: " + e.getMessage();
+    }
+}
+```
+
+```java
+WebServer server = new WebServer(new BeanFactory("com.example.app"), 8080);
+server.start();
+```
+
+| 요청 | 응답 |
+|------|------|
+| `GET /hello?name=kim` | 200 `Hello, kim` |
+| `GET /hello?name=` | 400 `오류: 이름이 필요합니다` |
+| `GET /hello` (파라미터 누락) | 400 |
+| `GET /없는경로` | 404 |
+| `POST /hello` | 405 + `Allow: GET` |
+
+### 요청 처리 흐름
+
+```
+HTTP 요청
+  │
+  ├─ WebServer            ← 실제 HTTP를 아는 유일한 클래스 (JDK HttpServer 어댑터)
+  │    HttpExchange → HttpRequest
+  │
+  └─ DispatcherHandler    ← 프론트 컨트롤러. 모든 요청의 단일 진입점
+       ├─ HandlerMapping 조회 (정적 경로 > 경로 변수 패턴)
+       │    └─ 없으면: 경로 자체가 없으면 404 / 메서드 불일치면 405 + Allow
+       ├─ 인자 바인딩 — 리졸버 목록에서 첫 매칭에 위임
+       │    @PathVariable → @RequestParam → HttpRequest
+       ├─ 리플렉션 invoke
+       └─ 예외 발생 시: @ExceptionHandler(가장 가까운 상위 타입) → 내장 400 규칙 → 500
+```
+
+**서블릿을 쓰지 않는다.** JDK 내장 `com.sun.net.httpserver.HttpServer` 위에 올려
+의존성 0개를 유지했다. 그래서 이름도 `DispatcherServlet`이 아니라 `DispatcherHandler`다 —
+디스패처의 본질은 서블릿과 무관하고, 실제 Spring WebFlux도 같은 이름을 쓴다.
+
+## 동작 원리 (IoC 컨테이너)
 
 ```
 BeanFactory("com.minispring.sample")
@@ -146,6 +212,26 @@ BeanFactory("com.minispring.sample")
 - **`@AliasFor` 없음.** 메타 어노테이션의 이름은 `value()`라는 String 속성이라는 관례에 기댄다.
 - **스코프·라이프사이클 콜백 없음.** 모든 빈은 싱글톤이고 `@PostConstruct` 같은 훅은 없다.
 
+웹 계층(Phase 3):
+
+- **JSON 직렬화 / 뷰 리졸버 없음.** 핸들러는 문자열 본문을 돌려준다.
+- **클래스 레벨 `@RequestMapping` 없음.** 메서드 단위 매핑만 — 경로 조합 규칙은 범위 밖.
+- **`@ControllerAdvice` 없음.** `@ExceptionHandler`는 자기 컨트롤러 안에서만 적용된다.
+- **필터/인터셉터, 정적 리소스, 파일 업로드, HTTPS 없음.**
+- **어노테이션 없는 파라미터는 바인딩하지 않는다.** Spring은 단순 타입을 암묵적으로
+  `@RequestParam`으로 취급하지만, 여기서는 규칙을 명시적으로 유지했다.
+
+### Spring과 일부러 다르게 둔 곳
+
+| 지점 | mini-spring | 실제 Spring |
+|------|-------------|-------------|
+| 타입 조회 tie-break | 정확 일치 타입이 `@Primary`보다 우선 | 자동 주입 시 `@Primary`를 먼저 봄 |
+| `@ExceptionHandler` 기본 상태 | 500 (상태를 안 정했다는 사실을 드러냄) | 200 |
+| `boolean` 변환 | `true`/`false`만 허용, 그 외 400 | `Boolean.parseBoolean` (오타는 `false`) |
+
+다르다는 것을 **알고** 다르게 둔 것과 모르고 다른 것은 다르다. 각 판단의 이유는
+[학습 로그](docs/learning-log.md)에 적어두었다.
+
 ## 빌드 / 테스트
 
 ```powershell
@@ -159,4 +245,5 @@ Gradle Wrapper를 포함하므로 Gradle 전역 설치는 필요 없다. JDK 21 
 
 - [Phase 1 구현 계획](docs/PHASE1_구현계획.md)
 - [Phase 2 구현 계획](docs/PHASE2_구현계획.md)
+- [Phase 3 구현 계획](docs/PHASE3_구현계획.md)
 - [학습 로그](docs/learning-log.md)

@@ -37,7 +37,8 @@ public class WebServer {
     private final DispatcherHandler dispatcher;
 
     public WebServer(BeanFactory beanFactory, int port) {
-        this(new DispatcherHandler(new HandlerMapping(beanFactory)), port, DEFAULT_THREADS);
+        this(new DispatcherHandler(new HandlerMapping(beanFactory),
+                new ExceptionHandlerRegistry(beanFactory)), port, DEFAULT_THREADS);
     }
 
     public WebServer(DispatcherHandler dispatcher, int port, int threads) {

@@ -1,11 +1,13 @@
 package com.minispring.web;
 
+import com.minispring.web.annotation.ResponseStatus;
 import com.minispring.web.resolver.HandlerMethodArgumentResolver;
 import com.minispring.web.resolver.PathVariableArgumentResolver;
 import com.minispring.web.resolver.RequestArgumentResolver;
 import com.minispring.web.resolver.RequestParamArgumentResolver;
 
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import java.util.List;
 import java.util.Optional;
@@ -39,15 +41,23 @@ import java.util.stream.Collectors;
 public class DispatcherHandler {
 
     private final HandlerMapping handlerMapping;
+    private final ExceptionHandlerRegistry exceptionHandlers;
     private final List<HandlerMethodArgumentResolver> argumentResolvers;
 
     public DispatcherHandler(HandlerMapping handlerMapping) {
-        this(handlerMapping, defaultResolvers());
+        this(handlerMapping, new ExceptionHandlerRegistry(), defaultResolvers());
     }
 
     public DispatcherHandler(HandlerMapping handlerMapping,
+                             ExceptionHandlerRegistry exceptionHandlers) {
+        this(handlerMapping, exceptionHandlers, defaultResolvers());
+    }
+
+    public DispatcherHandler(HandlerMapping handlerMapping,
+                             ExceptionHandlerRegistry exceptionHandlers,
                              List<HandlerMethodArgumentResolver> argumentResolvers) {
         this.handlerMapping = handlerMapping;
+        this.exceptionHandlers = exceptionHandlers;
         this.argumentResolvers = List.copyOf(argumentResolvers);
     }
 
@@ -71,16 +81,59 @@ public class DispatcherHandler {
 
         try {
             return invokeAndConvert(match.get(), request);
-        } catch (BadRequestException e) {
-            // 클라이언트가 잘못 보낸 것 — 서버 오류가 아니다.
-            return HttpResponse.of(HttpStatus.BAD_REQUEST, e.getMessage());
         } catch (InvocationTargetException e) {
-            // 리플렉션 호출은 대상이 던진 예외를 한 겹 감싼다. 벗겨야 진짜 원인이 보인다.
-            // (Day 12의 @ExceptionHandler가 이 자리를 가져간다)
-            return serverError(e.getCause());
+            // 리플렉션 호출은 대상이 던진 예외를 한 겹 감싼다.
+            // 벗기지 않으면 @ExceptionHandler(IllegalArgumentException.class)가
+            // 영원히 매칭되지 않는다 — 실제로 보이는 건 InvocationTargetException이니까.
+            return handleException(e.getCause(), match.get(), request);
         } catch (RuntimeException | IllegalAccessException e) {
-            return serverError(e);
+            return handleException(e, match.get(), request);
         }
+    }
+
+    /**
+     * 예외를 응답으로 바꾼다. {@code @ExceptionHandler} → 내장 규칙 → 500 순으로 내려간다.
+     */
+    private HttpResponse handleException(Throwable exception, HandlerMatch match,
+                                         HttpRequest request) {
+        Object controller = match.getHandlerMethod().getBean();
+
+        Optional<HandlerMethod> handler = exceptionHandlers.find(controller, exception);
+        if (handler.isPresent()) {
+            try {
+                return invokeExceptionHandler(handler.get(), match, request, exception);
+            } catch (InvocationTargetException e) {
+                // 예외 핸들러가 또 던졌다. 여기서 더 위임하면 무한 루프가 된다.
+                return serverError(e.getCause());
+            } catch (RuntimeException | IllegalAccessException e) {
+                return serverError(e);
+            }
+        }
+
+        // 내장 규칙: 바인딩 단계에서 난 클라이언트 오류는 400.
+        if (exception instanceof BadRequestException) {
+            return HttpResponse.of(HttpStatus.BAD_REQUEST, exception.getMessage());
+        }
+        return serverError(exception);
+    }
+
+    private HttpResponse invokeExceptionHandler(HandlerMethod handlerMethod, HandlerMatch match,
+                                                HttpRequest request, Throwable exception)
+            throws InvocationTargetException, IllegalAccessException {
+        RequestContext context = new RequestContext(request, match.getPathVariables());
+        Parameter[] parameters = handlerMethod.getMethod().getParameters();
+        Object[] arguments = new Object[parameters.length];
+
+        for (int i = 0; i < parameters.length; i++) {
+            Parameter parameter = parameters[i];
+            // 예외 자체를 받는 파라미터가 가장 흔하므로 먼저 본다.
+            arguments[i] = parameter.getType().isInstance(exception)
+                    ? exception
+                    : resolveArgument(parameter, handlerMethod, context);
+        }
+
+        Object returned = handlerMethod.getMethod().invoke(handlerMethod.getBean(), arguments);
+        return toResponse(returned, handlerMethod.getMethod(), HttpStatus.INTERNAL_SERVER_ERROR);
     }
 
     /**
@@ -111,7 +164,7 @@ public class DispatcherHandler {
         Object[] arguments = resolveArguments(handlerMethod, context);
 
         Object returned = handlerMethod.getMethod().invoke(handlerMethod.getBean(), arguments);
-        return toResponse(returned);
+        return toResponse(returned, handlerMethod.getMethod(), HttpStatus.OK);
     }
 
     /**
@@ -126,30 +179,40 @@ public class DispatcherHandler {
         Object[] arguments = new Object[parameters.length];
 
         for (int i = 0; i < parameters.length; i++) {
-            Parameter parameter = parameters[i];
-            arguments[i] = argumentResolvers.stream()
-                    .filter(resolver -> resolver.supports(parameter))
-                    .findFirst()
-                    .orElseThrow(() -> new UnsupportedParameterException(parameter, handlerMethod))
-                    .resolve(parameter, context);
+            arguments[i] = resolveArgument(parameters[i], handlerMethod, context);
         }
         return arguments;
+    }
+
+    private Object resolveArgument(Parameter parameter, HandlerMethod handlerMethod,
+                                   RequestContext context) {
+        return argumentResolvers.stream()
+                .filter(resolver -> resolver.supports(parameter))
+                .findFirst()
+                .orElseThrow(() -> new UnsupportedParameterException(parameter, handlerMethod))
+                .resolve(parameter, context);
     }
 
     /**
      * 핸들러 반환값을 응답으로 바꾼다.
      * <p>
-     * 흔한 경우({@code String} 반환)는 200으로 감싸고, 상태 코드를 직접 정하고 싶으면
-     * {@link HttpResponse}를 반환하면 된다.
+     * 흔한 경우({@code String} 반환)는 {@code defaultStatus}로 감싸고,
+     * {@code @ResponseStatus}가 있으면 그것을, {@link HttpResponse}를 반환하면 그것을 쓴다.
+     *
+     * @param defaultStatus 정상 핸들러는 200, 예외 핸들러는 500.
+     *                      <b>실제 Spring은 예외 핸들러도 기본 200</b>이지만, 그러면
+     *                      상태 지정을 깜빡했을 때 실패가 성공으로 보고된다. 여기서는
+     *                      "예외가 났는데 상태를 안 알려줬다"는 사실을 500으로 드러낸다.
      */
-    private HttpResponse toResponse(Object returned) {
+    private HttpResponse toResponse(Object returned, Method method, HttpStatus defaultStatus) {
         if (returned instanceof HttpResponse response) {
             return response;
         }
-        if (returned == null) {
-            return HttpResponse.ok("");
-        }
-        return HttpResponse.ok(String.valueOf(returned));
+
+        ResponseStatus responseStatus = method.getAnnotation(ResponseStatus.class);
+        HttpStatus status = responseStatus != null ? responseStatus.value() : defaultStatus;
+
+        return HttpResponse.of(status, returned == null ? "" : String.valueOf(returned));
     }
 
     /**
